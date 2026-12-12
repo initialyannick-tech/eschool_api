@@ -15,7 +15,7 @@ class ClasseRepository
             'cycle',
             'serie',
             'professeurPrincipal',
-            //'inscriptions.eleve',
+            'inscriptions.eleve',
         ];
     }
 
@@ -25,6 +25,7 @@ class ClasseRepository
     public function index(): AnonymousResourceCollection
     {
         $classes = Classe::orderBy('id', 'desc')->with($this->relations())->get();
+
         return ClasseResource::collection($classes);
     }
 
@@ -34,6 +35,7 @@ class ClasseRepository
     public function paginate(): AnonymousResourceCollection
     {
         $classes = Classe::orderBy('id', 'desc')->with($this->relations())->paginate(10);
+
         return ClasseResource::collection($classes);
     }
 
@@ -58,11 +60,12 @@ class ClasseRepository
         if ($exists) {
             return false;
         }
-        $classe = new Classe();
+        $classe = new Classe;
         $classe->fill($data);
         if ($classe->save()) {
             return $classe->fresh()->load($this->relations());
         }
+
         return false;
     }
 
@@ -72,7 +75,7 @@ class ClasseRepository
     public function update(array $data, int $id)
     {
         $classe = Classe::find($id);
-        if (!$classe) {
+        if (! $classe) {
             return false;
         }
         /**
@@ -95,6 +98,7 @@ class ClasseRepository
                 ->fresh()
                 ->load($this->relations());
         }
+
         return false;
     }
 
@@ -104,7 +108,7 @@ class ClasseRepository
     public function destroy(int $id): bool
     {
         $classe = Classe::find($id);
-        if (!$classe) {
+        if (! $classe) {
             return false;
         }
         /**
@@ -114,6 +118,7 @@ class ClasseRepository
         if ($classe->inscriptions()->exists()) {
             return false;
         }
+
         return $classe->delete();
     }
 }

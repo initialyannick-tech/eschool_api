@@ -2,9 +2,10 @@
 
 namespace Modules\Pedagogie\Models;
 
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Modules\Admin\Models\User;
 use Modules\Parametre\Models\AnneeScolaire;
 
@@ -71,11 +72,8 @@ class Classe extends Model
     /**
      * Inscriptions des élèves.
      */
-    /*public function inscriptions(): HasMany
+    public function inscriptions(): HasMany
     {
-        return $this->hasMany(
-            Inscription::class,
-            'classe_id'
-        );
-    }*/
+        return $this->hasMany(Inscription::class, 'classe_id');
+    }
 }

@@ -18,11 +18,13 @@ class Matiere extends Model
         'code',
         'libelle',
         'description',
+        'coefficient',
         'actif',
     ];
 
     protected $casts = [
         'actif' => 'boolean',
+        'coefficient' => 'float',
     ];
 
         protected static function boot()

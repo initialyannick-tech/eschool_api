@@ -17,8 +17,13 @@ use Modules\Communication\Models\Conversation;
 use Modules\Communication\Models\ConversationMessage;
 use Modules\Communication\Notifications\CommunicationAnnouncement;
 use Modules\Communication\Notifications\InternalMessageReceived;
+use Modules\Finance\Models\Facture;
+use Modules\Pedagogie\Models\Bulletin;
 use Modules\Pedagogie\Models\Eleve;
+use Modules\Pedagogie\Models\Inscription;
+use Modules\Pedagogie\Models\Note;
 use Modules\Pedagogie\Models\ParentModel;
+use Modules\Pedagogie\Models\Presence;
 
 class CommunicationController
 {
@@ -458,6 +463,112 @@ class CommunicationController
 
     private function studentPortalData(Eleve $student): array
     {
+        $inscriptions = Inscription::query()
+            ->where('eleve_id', $student->id)
+            ->with(['classe.cycle:id,libelle', 'classe.serie:id,libelle', 'anneeScolaire:id,libelle'])
+            ->orderByDesc('annee_scolaire_id')
+            ->get()
+            ->map(fn (Inscription $inscription): array => [
+                'id' => $inscription->id,
+                'statut' => $inscription->statut,
+                'date_inscription' => $inscription->date_inscription?->format('Y-m-d'),
+                'classe' => $inscription->classe?->nom,
+                'cycle' => $inscription->classe?->cycle?->libelle,
+                'serie' => $inscription->classe?->serie?->libelle,
+                'annee_scolaire' => $inscription->anneeScolaire?->libelle,
+            ]);
+
+        $notes = Note::query()
+            ->where('eleve_id', $student->id)
+            ->with(['evaluation.matiere:id,libelle', 'evaluation.classe:id,nom'])
+            ->whereHas('evaluation')
+            ->latest()
+            ->limit(20)
+            ->get()
+            ->map(fn (Note $note): array => [
+                'id' => $note->id,
+                'valeur' => $note->valeur,
+                'observation' => $note->observation,
+                'evaluation' => $note->evaluation?->libelle,
+                'type' => $note->evaluation?->type,
+                'periode' => $note->evaluation?->periode,
+                'date' => $note->evaluation?->date_evaluation?->format('Y-m-d'),
+                'bareme' => $note->evaluation?->bareme,
+                'matiere' => $note->evaluation?->matiere?->libelle,
+                'classe' => $note->evaluation?->classe?->nom,
+            ]);
+
+        $presences = Presence::query()
+            ->where('eleve_id', $student->id)
+            ->whereIn('statut', ['absent_justifie', 'absent_non_justifie', 'retard'])
+            ->with(['matiere:id,libelle', 'classe:id,nom'])
+            ->latest('date')
+            ->limit(30)
+            ->get()
+            ->map(fn (Presence $presence): array => [
+                'id' => $presence->id,
+                'date' => $presence->date?->format('Y-m-d'),
+                'statut' => $presence->statut,
+                'minutes_retard' => $presence->minutes_retard,
+                'motif' => $presence->motif,
+                'matiere' => $presence->matiere?->libelle,
+                'classe' => $presence->classe?->nom,
+            ]);
+
+        $bulletins = Bulletin::query()
+            ->where('eleve_id', $student->id)
+            ->where('statut', 'valide')
+            ->with(['classe:id,nom', 'anneeScolaire:id,libelle'])
+            ->orderByDesc('annee_scolaire_id')
+            ->orderByDesc('date_fin')
+            ->get()
+            ->map(fn (Bulletin $bulletin): array => [
+                'id' => $bulletin->id,
+                'periode' => $bulletin->periode,
+                'classe' => $bulletin->classe?->nom,
+                'annee_scolaire' => $bulletin->anneeScolaire?->libelle,
+                'moyenne_generale' => $bulletin->moyenne_generale,
+                'rang' => $bulletin->rang,
+                'decision' => $bulletin->decision,
+                'donnees' => $bulletin->donnees,
+                'valide_le' => $bulletin->valide_le?->toISOString(),
+            ]);
+
+        $factures = Facture::query()
+            ->where('eleve_id', $student->id)
+            ->with([
+                'anneeScolaire:id,libelle',
+                'paiements' => fn ($query) => $query
+                    ->where('statut', 'valide')
+                    ->orderBy('date_paiement')
+                    ->select(['id', 'facture_id', 'numero', 'montant', 'date_paiement', 'mode_paiement', 'statut']),
+                'lignes:id,facture_id,libelle,quantite,prix_unitaire,montant',
+            ])
+            ->latest('date_facture')
+            ->get()
+            ->map(fn (Facture $facture): array => [
+                'id' => $facture->id,
+                'numero' => $facture->numero,
+                'date_facture' => $facture->date_facture?->format('Y-m-d'),
+                'date_echeance' => $facture->date_echeance?->format('Y-m-d'),
+                'annee_scolaire' => $facture->anneeScolaire?->libelle,
+                'montant_total' => $facture->montant_total,
+                'montant_paye' => $facture->montant_paye,
+                'montant_restant' => $facture->montantRestant(),
+                'statut' => $facture->statut,
+                'lignes' => $facture->lignes->map(fn ($ligne): array => [
+                    'libelle' => $ligne->libelle,
+                    'quantite' => $ligne->quantite,
+                    'montant' => $ligne->montant,
+                ]),
+                'paiements' => $facture->paiements->map(fn ($paiement): array => [
+                    'numero' => $paiement->numero,
+                    'montant' => $paiement->montant,
+                    'date_paiement' => $paiement->date_paiement?->format('Y-m-d'),
+                    'mode_paiement' => $paiement->mode_paiement,
+                ]),
+            ]);
+
         return [
             'id' => $student->id,
             'matricule' => $student->matricule,
@@ -465,6 +576,11 @@ class CommunicationController
             'prenom' => $student->prenom,
             'statut' => $student->statut,
             'date_naissance' => $student->date_naissance?->format('Y-m-d'),
+            'inscriptions' => $inscriptions,
+            'notes' => $notes,
+            'presences' => $presences,
+            'bulletins' => $bulletins,
+            'factures' => $factures,
         ];
     }
 

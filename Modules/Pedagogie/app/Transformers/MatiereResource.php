@@ -14,6 +14,7 @@ class MatiereResource extends JsonResource
             'code' => $this->code,
             'libelle' => $this->libelle,
             'description' => $this->description,
+            'coefficient' => (float) $this->coefficient,
             'actif' => (bool) $this->actif,
             'enseignants' => $this->whenLoaded('enseignants', function () {
                 return $this->enseignants->map(function ($enseignant) {

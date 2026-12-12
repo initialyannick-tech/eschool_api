@@ -6,9 +6,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Modules\Admin\Models\User;
 use Illuminate\Support\Str;
-
 
 class Eleve extends Model
 {
@@ -86,8 +86,8 @@ class Eleve extends Model
      * Un élève peut avoir plusieurs inscriptions
      * au cours de sa scolarité.
      */
-   /* public function inscriptions(): HasMany
+   public function inscriptions(): HasMany
     {
         return $this->hasMany(Inscription::class, 'eleve_id');
-    }*/
+    }
 }

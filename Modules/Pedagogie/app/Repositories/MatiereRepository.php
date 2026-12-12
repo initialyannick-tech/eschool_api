@@ -17,12 +17,14 @@ class MatiereRepository
     public function index(): AnonymousResourceCollection
     {
         $matieres = Matiere::orderBy('libelle')->with($this->relations())->get();
+
         return MatiereResource::collection($matieres);
     }
 
     public function paginate(): AnonymousResourceCollection
     {
         $matieres = Matiere::orderBy('libelle')->with($this->relations())->paginate(10);
+
         return MatiereResource::collection($matieres);
     }
 
@@ -34,13 +36,14 @@ class MatiereRepository
     public function store(array $data)
     {
         $data['actif'] = $data['actif'] ?? true;
+        $data['coefficient'] = $data['coefficient'] ?? 1;
 
-        if (Matiere::where('code', $data['code'])->exists()) {
+        if (isset($data['code']) && Matiere::where('code', $data['code'])->exists()) {
             return false;
         }
 
         /** @var Matiere $matiere */
-        $matiere = new Matiere();
+        $matiere = new Matiere;
         $matiere->fill($data);
 
         if ($matiere->save()) {
@@ -54,7 +57,7 @@ class MatiereRepository
     {
         /** @var Matiere|null $matiere */
         $matiere = Matiere::find($id);
-        if (!$matiere) {
+        if (! $matiere) {
             return false;
         }
 
@@ -78,11 +81,12 @@ class MatiereRepository
     {
         /** @var Matiere|null $matiere */
         $matiere = Matiere::find($id);
-        if (!$matiere) {
+        if (! $matiere) {
             return false;
         }
 
         $matiere->enseignants()->detach();
+
         return $matiere->delete();
     }
 
@@ -104,6 +108,7 @@ class MatiereRepository
     public function enseignants(int $matiereId)
     {
         $matiere = Matiere::with('enseignants')->findOrFail($matiereId);
+
         return $matiere->enseignants;
     }
 }

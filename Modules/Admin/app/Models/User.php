@@ -87,6 +87,11 @@ class User extends Authenticatable
         return $this->hasOne(Eleve::class, 'user_id');
     }
 
+    public function personnel(): HasOne
+    {
+        return $this->hasOne(Personnel::class, 'utilisateur_id');
+    }
+
     public function conversations(): BelongsToMany
     {
         return $this->belongsToMany(Conversation::class, 'conversation_participants')
