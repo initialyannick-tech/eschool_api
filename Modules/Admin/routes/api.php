@@ -2,18 +2,25 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Admin\Http\Controllers\AuthController;
+use Modules\Admin\Http\Controllers\EnseignantController;
+use Modules\Admin\Http\Controllers\PersonnelController;
 use Modules\Admin\Http\Controllers\RoleController;
 use Modules\Admin\Http\Controllers\SpecialiteController;
 use Modules\Admin\Http\Controllers\UserController;
 
-
 Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');
 
 Route::middleware(['auth:sanctum'])->group(function () {
+    Route::get('personnels', [PersonnelController::class, 'index'])->name('personnels.index');
+    Route::get('personnels/options/comptes', [PersonnelController::class, 'accountOptions'])->name('personnels.account-options');
+    Route::post('personnels', [PersonnelController::class, 'store'])->name('personnels.store');
+    Route::put('personnels/{id}', [PersonnelController::class, 'update'])->name('personnels.update');
+    Route::delete('personnels/{id}', [PersonnelController::class, 'destroy'])->name('personnels.destroy');
+
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
     Route::put('auth/change-password', [UserController::class, 'updatePassword'])->name('user.update.password');
 
-    Route::prefix('role')->group(function() {
+    Route::prefix('role')->group(function () {
         Route::get('/', [RoleController::class, 'paginate'])->name('role.index');
         Route::get('/liste', [RoleController::class, 'index'])->name('role.list');
         Route::get('/permissions', [RoleController::class, 'permissions'])->name('role.permissions');
@@ -27,15 +34,15 @@ Route::middleware(['auth:sanctum'])->group(function () {
     });
 
     Route::prefix('enseignants')->group(function () {
-        Route::get('/', [\Modules\Admin\Http\Controllers\EnseignantController::class, 'index'])->name('enseignants.index');
-        Route::get('/paginate', [\Modules\Admin\Http\Controllers\EnseignantController::class, 'paginate'])->name('enseignants.paginate');
-        Route::get('/{id}', [\Modules\Admin\Http\Controllers\EnseignantController::class, 'show'])->name('enseignants.show');
-        Route::post('/', [\Modules\Admin\Http\Controllers\EnseignantController::class, 'store'])->name('enseignants.store');
-        Route::put('/{id}', [\Modules\Admin\Http\Controllers\EnseignantController::class, 'update'])->name('enseignants.update');
-        Route::delete('/{id}', [\Modules\Admin\Http\Controllers\EnseignantController::class, 'destroy'])->name('enseignants.destroy');
+        Route::get('/', [EnseignantController::class, 'index'])->name('enseignants.index');
+        Route::get('/paginate', [EnseignantController::class, 'paginate'])->name('enseignants.paginate');
+        Route::get('/{id}', [EnseignantController::class, 'show'])->name('enseignants.show');
+        Route::post('/', [EnseignantController::class, 'store'])->name('enseignants.store');
+        Route::put('/{id}', [EnseignantController::class, 'update'])->name('enseignants.update');
+        Route::delete('/{id}', [EnseignantController::class, 'destroy'])->name('enseignants.destroy');
     });
 
-    Route::prefix('userList')->group(function() {
+    Route::prefix('userList')->group(function () {
         Route::get('/', [UserController::class, 'paginate'])->name('user.index');
         Route::get('/enseignant', [UserController::class, 'enseignants'])->name('enseignants.index');
         Route::get('/liste', [UserController::class, 'list'])->name('user.list');

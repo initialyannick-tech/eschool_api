@@ -9,6 +9,7 @@ return [
     Modules\Core\Providers\CoreServiceProvider::class,
     Modules\Admin\Providers\AdminServiceProvider::class,
     Modules\Communication\Providers\CommunicationServiceProvider::class,
+    Modules\Finance\Providers\FinanceServiceProvider::class,
     Modules\Parametre\Providers\ParametreServiceProvider::class,
     Modules\Pedagogie\Providers\PedagogieServiceProvider::class,
 ];
