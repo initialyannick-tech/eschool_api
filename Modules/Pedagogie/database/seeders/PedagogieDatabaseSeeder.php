@@ -11,10 +11,12 @@ class PedagogieDatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-         $this->call([
-             CycleSeeder::class,
-             SerieSeeder::class,
-             MatiereSeeder::class,
-         ]);
+        $this->call([
+            CycleSeeder::class,
+            SerieSeeder::class,
+            MatiereSeeder::class,
+            NiveauSeeder::class,
+            SalleTableSeeder::class,
+        ]);
     }
 }

@@ -9,6 +9,8 @@ use Modules\Admin\Http\Controllers\SpecialiteController;
 use Modules\Admin\Http\Controllers\UserController;
 
 Route::post('auth/login', [AuthController::class, 'login'])->name('auth.login');
+Route::post('auth/password/forgot', [AuthController::class, 'forgotPassword'])->middleware('throttle:6,1')->name('auth.password.forgot');
+Route::post('auth/password/reset', [AuthController::class, 'resetPassword'])->middleware('throttle:6,1')->name('auth.password.reset');
 
 Route::middleware(['auth:sanctum'])->group(function () {
     Route::get('personnels', [PersonnelController::class, 'index'])->name('personnels.index');

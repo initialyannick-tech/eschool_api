@@ -2,10 +2,15 @@
 
 use Illuminate\Support\Facades\Route;
 use Modules\Parametre\Http\Controllers\AnneeScolaireController;
-
-
+use Modules\Parametre\Http\Controllers\EtablissementController;
 
 Route::middleware(['auth:sanctum'])->group(function () {
+
+    Route::prefix('etablissement')->name('etablissement.')->group(function () {
+        Route::get('/', [EtablissementController::class, 'show'])->name('show');
+        Route::put('/', [EtablissementController::class, 'update'])->name('update');
+        Route::post('/logo', [EtablissementController::class, 'uploadLogo'])->name('logo');
+    });
 
     Route::prefix('anneeScolaire')->group(function () {
 
@@ -17,8 +22,8 @@ Route::middleware(['auth:sanctum'])->group(function () {
         Route::get('/{anneeScolaire}', [AnneeScolaireController::class, 'show'])->name('annee.scolaire.show');
         Route::put('/{anneeScolaire}', [AnneeScolaireController::class, 'update'])->name('annee.scolaire.update');
         Route::delete('/{anneeScolaire}', [AnneeScolaireController::class, 'destroy'])->name('annee.scolaire.destroy');
-        Route::post('/{anneeScolaire}/ouvrir', [AnneeScolaireController::class,'ouvrir' ])->name('annee.scolaire.ouvrir');
+        Route::post('/{anneeScolaire}/ouvrir', [AnneeScolaireController::class, 'ouvrir'])->name('annee.scolaire.ouvrir');
         Route::post('/{anneeScolaire}/activer', [AnneeScolaireController::class, 'activer'])->name('annee.scolaire.activer');
-        Route::post('/{anneeScolaire}/cloturer', [AnneeScolaireController::class,'cloturer'])->name('annee.scolaire.cloturer');
+        Route::post('/{anneeScolaire}/cloturer', [AnneeScolaireController::class, 'cloturer'])->name('annee.scolaire.cloturer');
     });
 });

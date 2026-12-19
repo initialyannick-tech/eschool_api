@@ -11,8 +11,9 @@ class ParametreDatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-         $this->call([
-             AnneeScolaireSeeder::class,
-         ]);
+        $this->call([
+            AnneeScolaireSeeder::class,
+            EtablissementSeeder::class,
+        ]);
     }
 }

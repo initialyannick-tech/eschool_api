@@ -1,0 +1,11 @@
+{
+    "name": "Orientation",
+    "alias": "orientation",
+    "description": "Orientation et réorientation des élèves eSchool",
+    "keywords": [],
+    "priority": 0,
+    "providers": [
+        "Modules\\Orientation\\Providers\\OrientationServiceProvider"
+    ],
+    "files": []
+}

@@ -11,7 +11,14 @@ class SerieRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [];
+        $id = $this->route('id');
+
+        return [
+            'code' => ['required', 'string', 'max:50', 'unique:series,code,'.$id],
+            'libelle' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+            'actif' => ['sometimes', 'boolean'],
+        ];
     }
 
     /**

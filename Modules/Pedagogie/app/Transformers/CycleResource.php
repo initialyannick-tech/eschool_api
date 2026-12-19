@@ -15,6 +15,9 @@ class CycleResource extends JsonResource
         return [
             'id' => $this->id,
             'libelle' => $this->libelle,
+            'code' => $this->code,
+            'description' => $this->description,
+            'actif' => (bool) $this->actif,
         ];
     }
 }

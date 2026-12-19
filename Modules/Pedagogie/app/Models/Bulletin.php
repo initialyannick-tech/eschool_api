@@ -21,6 +21,7 @@ class Bulletin extends Model
         'moyenne_generale',
         'rang',
         'decision',
+        'appreciation',
         'donnees',
         'statut',
         'cree_par_id',

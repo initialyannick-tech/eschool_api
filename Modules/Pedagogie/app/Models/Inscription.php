@@ -16,7 +16,23 @@ class Inscription extends Model
         'annee_scolaire_id',
         'date_inscription',
         'statut',
+        'numero',
+        'type',
     ];
+
+    /**
+     * Génération du numéro d'inscription (§6.3) à la création.
+     */
+    protected static function booted(): void
+    {
+        static::created(function (self $inscription): void {
+            if ($inscription->numero) {
+                return;
+            }
+            $annee = AnneeScolaire::query()->whereKey($inscription->annee_scolaire_id)->value('annee_debut') ?? now()->format('Y');
+            $inscription->forceFill(['numero' => sprintf('INS-%s-%06d', $annee, $inscription->id)])->saveQuietly();
+        });
+    }
 
     protected function casts(): array
     {

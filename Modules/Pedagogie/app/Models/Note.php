@@ -17,11 +17,17 @@ class Note extends Model
         'valeur',
         'observation',
         'saisi_par_id',
+        'statut',
+        'valide_par_id',
+        'valide_le',
     ];
 
     protected function casts(): array
     {
-        return ['valeur' => 'float'];
+        return [
+            'valeur' => 'float',
+            'valide_le' => 'datetime',
+        ];
     }
 
     public function evaluation(): BelongsTo
@@ -37,6 +43,11 @@ class Note extends Model
     public function auteur(): BelongsTo
     {
         return $this->belongsTo(User::class, 'saisi_par_id');
+    }
+
+    public function validateur(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'valide_par_id');
     }
 
     public function historique(): HasMany
