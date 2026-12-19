@@ -8,17 +8,17 @@ use Modules\Pedagogie\Transformers\EleveResource;
 
 class EleveRepository
 {
-
     /**
      * Liste des élève sans pagination
      *
      * @return void
      */
-    public function index() {
+    public function index()
+    {
         $eleves = Eleve::all();
+
         return EleveResource::collection($eleves);
     }
-
 
     /**
      * Création d'un élève
@@ -30,20 +30,20 @@ class EleveRepository
     {
         $eleve = new Eleve;
         $eleve->fill($data);
-        if($eleve->save()){
+        if ($eleve->save()) {
             return $eleve;
         }
+
         return false;
     }
 
     /**
      * Récupérer tous les élèves
-     *
-     * @return AnonymousResourceCollection
      */
     public function paginate(): AnonymousResourceCollection
     {
         $eleves = Eleve::orderBy('id', 'desc')->paginate(10);
+
         return EleveResource::collection($eleves);
     }
 
@@ -51,17 +51,16 @@ class EleveRepository
      * Rechercher un élève par son nom, prénom ou code
      *
      * @param [type] $keyword
-     * @return AnonymousResourceCollection
      */
     public function search($keyword): AnonymousResourceCollection
     {
         $eleves = Eleve::where('nom', 'like', "%$keyword%")
-                    ->orWhere('prenom', 'like', "%$keyword%")
-                    ->orWhere('matricule', 'like', "%$keyword%")
-                    ->paginate(10);
+            ->orWhere('prenom', 'like', "%$keyword%")
+            ->orWhere('matricule', 'like', "%$keyword%")
+            ->paginate(10);
+
         return EleveResource::collection($eleves);
     }
-
 
     /**
      * Récupérer un élève par son matricule
@@ -71,10 +70,14 @@ class EleveRepository
      */
     public function show($code)
     {
-        $eleve = Eleve::where('matricule', $code)->with(['parents'])->first();
+        // Accepte le matricule ou l'identifiant (la liste des élèves ouvre le dossier par identifiant).
+        $eleve = Eleve::where('matricule', $code)
+            ->when(ctype_digit((string) $code), fn ($query) => $query->orWhere('id', (int) $code))
+            ->with(['parents'])
+            ->first();
+
         return EleveResource::make($eleve);
     }
-
 
     /**
      * Mettre à jour un élève
@@ -87,9 +90,10 @@ class EleveRepository
     {
         $eleve = Eleve::find($id);
         $eleve->fill($data);
-        if($eleve->save()){
+        if ($eleve->save()) {
             return $eleve;
         }
+
         return false;
     }
 
@@ -102,11 +106,10 @@ class EleveRepository
     public function delete($id): bool
     {
         $eleve = Eleve::find($id);
-        if($eleve->delete()){
+        if ($eleve->delete()) {
             return true;
         }
+
         return false;
     }
-
-
 }

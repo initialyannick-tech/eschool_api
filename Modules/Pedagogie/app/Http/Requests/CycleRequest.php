@@ -11,7 +11,14 @@ class CycleRequest extends FormRequest
      */
     public function rules(): array
     {
-        return [];
+        $id = $this->route('id');
+
+        return [
+            'code' => ['required', 'string', 'max:50', 'unique:cycles,code,'.$id],
+            'libelle' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string'],
+            'actif' => ['sometimes', 'boolean'],
+        ];
     }
 
     /**

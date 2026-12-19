@@ -21,6 +21,9 @@ class Presence extends Model
         'statut',
         'minutes_retard',
         'motif',
+        'heure',
+        'justification',
+        'observation',
         'saisi_par_id',
     ];
 

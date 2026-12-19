@@ -1,0 +1,12 @@
+{
+    "name": "eschool/orientation",
+    "description": "Orientation et réorientation des élèves eSchool",
+    "type": "library",
+    "autoload": {
+        "psr-4": {
+            "Modules\\Orientation\\": "app/",
+            "Modules\\Orientation\\Database\\Factories\\": "database/factories/",
+            "Modules\\Orientation\\Database\\Seeders\\": "database/seeders/"
+        }
+    }
+}

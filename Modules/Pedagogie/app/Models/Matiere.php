@@ -5,8 +5,8 @@ namespace Modules\Pedagogie\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Modules\Admin\Models\User;
 use Illuminate\Support\Str;
+use Modules\Admin\Models\User;
 
 class Matiere extends Model
 {
@@ -27,10 +27,14 @@ class Matiere extends Model
         'coefficient' => 'float',
     ];
 
-        protected static function boot()
+    protected static function boot()
     {
         parent::boot();
         static::creating(function ($matiere) {
+            if ($matiere->code) {
+                return;
+            }
+
             $libelle = trim($matiere->libelle);
             $libelleAscii = Str::ascii($libelle);
             $mots = preg_split('/\s+/', $libelleAscii);
@@ -39,7 +43,7 @@ class Matiere extends Model
             } else {
                 $prefixe = '';
                 foreach ($mots as $mot) {
-                    if (!empty($mot)) {
+                    if (! empty($mot)) {
                         $prefixe .= strtoupper(substr($mot, 0, 1));
                     }
                 }
@@ -53,7 +57,7 @@ class Matiere extends Model
                     $numero = ((int) $matches[1]) + 1;
                 }
             }
-            $matiere->code = sprintf('%s-%03d',$prefixe,$numero);
+            $matiere->code = sprintf('%s-%03d', $prefixe, $numero);
         });
     }
 

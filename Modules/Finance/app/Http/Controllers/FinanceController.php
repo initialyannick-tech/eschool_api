@@ -17,12 +17,14 @@ use Modules\Finance\Models\Paiement;
 use Modules\Finance\Models\Tarif;
 use Modules\Finance\Models\TypeFrais;
 use Modules\Parametre\Models\AnneeScolaire;
+use Modules\Parametre\Models\Etablissement;
 use Modules\Pedagogie\Models\Classe;
 use Modules\Pedagogie\Models\Cycle;
 use Modules\Pedagogie\Models\Eleve;
 use Modules\Pedagogie\Models\Inscription;
 use Modules\Pedagogie\Models\ParentModel;
 use Modules\Pedagogie\Models\Serie;
+use Modules\Pedagogie\Services\NotificationFamilleService;
 
 class FinanceController
 {
@@ -267,7 +269,7 @@ class FinanceController
         ]);
     }
 
-    public function storeInvoice(Request $request): JsonResponse
+    public function storeInvoice(Request $request, NotificationFamilleService $notifications): JsonResponse
     {
         $user = $request->user();
         abort_unless($this->hasAnyPermission($user, ['facture.management', 'facture.creer']), 403);
@@ -363,6 +365,20 @@ class FinanceController
 
             return $facture;
         });
+        $notifications->notify(
+            $eleve,
+            'facture',
+            'Nouvelle facture scolaire',
+            sprintf(
+                'Une facture de %s FCFA a été émise pour %s %s%s.',
+                number_format((int) $facture->montant_total, 0, ',', ' '),
+                $eleve->prenom,
+                $eleve->nom,
+                $facture->date_echeance ? ' avec échéance au '.$facture->date_echeance->format('d/m/Y') : '',
+            ),
+            ['database', 'mail'],
+            sender: $user,
+        );
 
         return response()->json([
             'success' => true,
@@ -429,7 +445,7 @@ class FinanceController
         ]);
     }
 
-    public function storePayment(Request $request): JsonResponse
+    public function storePayment(Request $request, NotificationFamilleService $notifications): JsonResponse
     {
         $user = $request->user();
         abort_unless($this->hasAnyPermission($user, ['paiement.management', 'paiement.enregistrer']), 403);
@@ -478,6 +494,22 @@ class FinanceController
 
             return $paiement;
         });
+        $paiement->load('facture.eleve');
+        if ($paiement->facture?->eleve) {
+            $notifications->notify(
+                $paiement->facture->eleve,
+                'paiement',
+                'Paiement reçu',
+                sprintf(
+                    'Un paiement de %s FCFA a été reçu pour la facture %s. Reste à payer : %s FCFA.',
+                    number_format((int) $paiement->montant, 0, ',', ' '),
+                    $paiement->facture->numero,
+                    number_format((int) $paiement->facture->montantRestant(), 0, ',', ' '),
+                ),
+                ['database', 'mail'],
+                sender: $user,
+            );
+        }
 
         return response()->json([
             'success' => true,
@@ -523,7 +555,7 @@ class FinanceController
             'success' => true,
             'data' => [
                 'numero' => $paiement->numero,
-                'etablissement' => config('app.name', 'eSchool'),
+                'etablissement' => Etablissement::courant()->nom,
                 'eleve' => $paiement->facture->eleve,
                 'payeur' => $paiement->payeur,
                 'numero_facture' => $paiement->facture->numero,

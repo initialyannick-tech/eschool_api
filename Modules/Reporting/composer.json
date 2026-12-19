@@ -1,0 +1,12 @@
+{
+    "name": "eschool/reporting",
+    "description": "Reporting, statistiques, rapports et exports eSchool",
+    "type": "library",
+    "autoload": {
+        "psr-4": {
+            "Modules\\Reporting\\": "app/",
+            "Modules\\Reporting\\Database\\Factories\\": "database/factories/",
+            "Modules\\Reporting\\Database\\Seeders\\": "database/seeders/"
+        }
+    }
+}

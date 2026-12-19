@@ -10,10 +10,13 @@ use Modules\Admin\Models\User;
 use Modules\Pedagogie\Models\Classe;
 use Modules\Pedagogie\Models\Eleve;
 use Modules\Pedagogie\Models\Inscription;
+use Modules\Pedagogie\Services\InscriptionService;
 
 class InscriptionController
 {
     private const STATUTS = ['affectee', 'confirmee'];
+
+    public function __construct(private readonly InscriptionService $inscriptions) {}
 
     public function forStudent(Request $request, int $eleveId): JsonResponse
     {
@@ -49,6 +52,10 @@ class InscriptionController
 
         $inscription = DB::transaction(function () use ($data): Inscription {
             $classe = Classe::query()->lockForUpdate()->findOrFail($data['classe_id']);
+            $statut = $data['statut'] ?? 'confirmee';
+            if ($statut === 'confirmee') {
+                $this->inscriptions->assertPaymentThreshold((int) $data['eleve_id'], (int) $classe->annee_scolaire_id);
+            }
             $this->assertSeatAvailable($classe);
             $this->assertNotAlreadyEnrolled((int) $data['eleve_id'], $classe->annee_scolaire_id);
 
@@ -57,7 +64,7 @@ class InscriptionController
                 'classe_id' => $classe->id,
                 'annee_scolaire_id' => $classe->annee_scolaire_id,
                 'date_inscription' => $data['date_inscription'] ?? now()->toDateString(),
-                'statut' => $data['statut'] ?? 'confirmee',
+                'statut' => $statut,
             ]);
         });
 
@@ -94,6 +101,9 @@ class InscriptionController
             }
 
             if (isset($data['statut'])) {
+                if ($data['statut'] === 'confirmee' && $inscription->statut !== 'confirmee') {
+                    $this->inscriptions->assertPaymentThreshold((int) $inscription->eleve_id, (int) $inscription->annee_scolaire_id);
+                }
                 $inscription->statut = $data['statut'];
             }
             $inscription->save();

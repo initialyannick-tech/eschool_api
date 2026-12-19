@@ -480,6 +480,7 @@ class CommunicationController
 
         $notes = Note::query()
             ->where('eleve_id', $student->id)
+            ->where('statut', 'valide')
             ->with(['evaluation.matiere:id,libelle', 'evaluation.classe:id,nom'])
             ->whereHas('evaluation')
             ->latest()
@@ -510,7 +511,10 @@ class CommunicationController
                 'date' => $presence->date?->format('Y-m-d'),
                 'statut' => $presence->statut,
                 'minutes_retard' => $presence->minutes_retard,
+                'heure' => $presence->heure,
                 'motif' => $presence->motif,
+                'justification' => $presence->justification,
+                'observation' => $presence->observation,
                 'matiere' => $presence->matiere?->libelle,
                 'classe' => $presence->classe?->nom,
             ]);

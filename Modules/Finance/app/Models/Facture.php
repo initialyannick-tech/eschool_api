@@ -68,6 +68,11 @@ class Facture extends Model
         return $this->hasMany(Paiement::class, 'facture_id');
     }
 
+    public function echeances(): HasMany
+    {
+        return $this->hasMany(Echeance::class, 'facture_id');
+    }
+
     public function montantRestant(): int
     {
         return max(0, $this->montant_total - $this->montant_paye);

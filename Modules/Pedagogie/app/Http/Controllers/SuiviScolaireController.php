@@ -3,6 +3,7 @@
 namespace Modules\Pedagogie\Http\Controllers;
 
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -12,6 +13,7 @@ use Modules\Admin\Models\User;
 use Modules\Parametre\Models\AnneeScolaire;
 use Modules\Pedagogie\Models\Bulletin;
 use Modules\Pedagogie\Models\Classe;
+use Modules\Pedagogie\Models\Eleve;
 use Modules\Pedagogie\Models\EmploiDuTemps;
 use Modules\Pedagogie\Models\Evaluation;
 use Modules\Pedagogie\Models\HistoriqueNote;
@@ -19,6 +21,7 @@ use Modules\Pedagogie\Models\Inscription;
 use Modules\Pedagogie\Models\Matiere;
 use Modules\Pedagogie\Models\Note;
 use Modules\Pedagogie\Models\Presence;
+use Modules\Pedagogie\Services\NotificationFamilleService;
 
 class SuiviScolaireController
 {
@@ -35,7 +38,7 @@ class SuiviScolaireController
     {
         $user = $request->user();
         abort_unless($this->hasAnyPermission($user, [
-            'evaluation.management', 'note.management', 'note.saisir', 'note.consulter',
+            'evaluation.management', 'note.management', 'note.saisir', 'note.consulter', 'note.valider',
             'absence.management', 'absence.saisir', 'absence.consulter',
             'bulletin.management', 'bulletin.consulter', 'bulletin.generer',
         ]), 403);
@@ -90,7 +93,7 @@ class SuiviScolaireController
     {
         $user = $request->user();
         abort_unless($this->hasAnyPermission($user, [
-            'evaluation.management', 'note.management', 'note.saisir', 'note.consulter',
+            'evaluation.management', 'note.management', 'note.saisir', 'note.consulter', 'note.valider',
         ]), 403);
 
         $filters = $request->validate([
@@ -157,7 +160,7 @@ class SuiviScolaireController
     {
         $user = $request->user();
         abort_unless($this->hasAnyPermission($user, [
-            'evaluation.management', 'note.management', 'note.saisir', 'note.consulter',
+            'evaluation.management', 'note.management', 'note.saisir', 'note.consulter', 'note.valider',
         ]), 403);
 
         $evaluation = Evaluation::query()->with('matiere:id,libelle')->findOrFail($evaluationId);
@@ -182,6 +185,7 @@ class SuiviScolaireController
                     'prenom' => $inscription->eleve->prenom,
                     'valeur' => $note?->valeur,
                     'observation' => $note?->observation,
+                    'statut' => $note?->statut ?? 'non_saisie',
                     'historique' => $note?->historique->map(fn (HistoriqueNote $entry): array => [
                         'ancienne' => $entry->valeur_ancienne,
                         'nouvelle' => $entry->valeur_nouvelle,
@@ -251,11 +255,91 @@ class SuiviScolaireController
                     'valeur' => $item['valeur'],
                     'observation' => $item['observation'] ?? null,
                     'saisi_par_id' => $user->id,
-                ])->save();
+                ]);
+                if (! $note->exists || $note->isDirty(['valeur', 'observation'])) {
+                    $note->statut = 'en_attente';
+                    $note->valide_par_id = null;
+                    $note->valide_le = null;
+                }
+                $note->save();
             }
         });
 
         return response()->json(['success' => true, 'message' => 'Notes enregistrées.']);
+    }
+
+    public function validateNotes(Request $request, int $evaluationId, NotificationFamilleService $notifications): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($this->hasAnyPermission($user, ['note.management', 'note.valider']), 403);
+        $evaluation = Evaluation::query()->with('matiere:id,libelle')->findOrFail($evaluationId);
+        $this->assertTeachingContext(
+            $user,
+            (int) $evaluation->annee_scolaire_id,
+            (int) $evaluation->classe_id,
+            (int) $evaluation->matiere_id,
+        );
+        $data = $request->validate([
+            'eleve_ids' => ['sometimes', 'array', 'min:1', 'max:250'],
+            'eleve_ids.*' => ['required', 'integer', 'distinct', 'exists:eleves,id'],
+        ]);
+        $selectedIds = array_map('intval', $data['eleve_ids'] ?? []);
+
+        $notes = DB::transaction(function () use ($evaluation, $selectedIds, $user) {
+            $query = Note::query()
+                ->where('evaluation_id', $evaluation->id)
+                ->where('statut', 'en_attente')
+                ->when($selectedIds !== [], fn (Builder $builder) => $builder->whereIn('eleve_id', $selectedIds))
+                ->lockForUpdate();
+            $pending = $query->get();
+            if ($selectedIds !== []) {
+                abort_if(
+                    $pending->pluck('eleve_id')->map(fn ($id): int => (int) $id)->sort()->values()->all() !== collect($selectedIds)->sort()->values()->all(),
+                    422,
+                    'Certaines notes sont déjà validées ou ne sont pas associées à cette évaluation.',
+                );
+            }
+            abort_if($pending->isEmpty(), 422, 'Aucune note en attente de validation.');
+
+            $pending->each(function (Note $note) use ($user): void {
+                $note->update([
+                    'statut' => 'valide',
+                    'valide_par_id' => $user->id,
+                    'valide_le' => now(),
+                ]);
+            });
+
+            return $pending->load('eleve');
+        });
+
+        foreach ($notes as $note) {
+            $student = $note->eleve;
+            if (! $student) {
+                continue;
+            }
+            $notifications->notify(
+                $student,
+                'note',
+                'Note validée',
+                sprintf(
+                    'La note de %s %s en %s (%s) a été validée : %s/%s.',
+                    $student->prenom,
+                    $student->nom,
+                    $evaluation->matiere?->libelle ?? 'matière',
+                    $evaluation->periode,
+                    $note->valeur,
+                    $evaluation->bareme,
+                ),
+                ['database', 'mail'],
+                sender: $user,
+            );
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $notes->count().' note(s) validée(s).',
+            'data' => ['nombre' => $notes->count()],
+        ]);
     }
 
     public function attendanceRoster(Request $request): JsonResponse
@@ -291,6 +375,9 @@ class SuiviScolaireController
                     'statut' => $presence?->statut ?? 'present',
                     'minutes_retard' => $presence?->minutes_retard,
                     'motif' => $presence?->motif,
+                    'heure' => $presence?->heure,
+                    'justification' => $presence?->justification,
+                    'observation' => $presence?->observation,
                 ];
             });
 
@@ -303,7 +390,7 @@ class SuiviScolaireController
         ]);
     }
 
-    public function storeAttendance(Request $request): JsonResponse
+    public function storeAttendance(Request $request, NotificationFamilleService $notifications): JsonResponse
     {
         $user = $request->user();
         abort_unless($this->hasAnyPermission($user, [
@@ -317,6 +404,9 @@ class SuiviScolaireController
             'presences.*.statut' => ['required', Rule::in(self::PRESENCE_STATUSES)],
             'presences.*.minutes_retard' => ['nullable', 'integer', 'min:1', 'max:600'],
             'presences.*.motif' => ['nullable', 'string', 'max:1000'],
+            'presences.*.heure' => ['nullable', 'date_format:H:i'],
+            'presences.*.justification' => ['nullable', 'string', 'max:2000'],
+            'presences.*.observation' => ['nullable', 'string', 'max:2000'],
         ]);
         $schedule = EmploiDuTemps::query()->findOrFail($data['emploi_du_temps_id']);
         $this->assertScheduleAccess($user, $schedule);
@@ -324,7 +414,8 @@ class SuiviScolaireController
         $rosterIds = $this->roster((int) $schedule->classe_id, (int) $schedule->annee_scolaire_id)
             ->pluck('eleve_id')->map(fn ($id): int => (int) $id)->all();
 
-        DB::transaction(function () use ($data, $schedule, $user, $rosterIds): void {
+        $attendanceNotifications = [];
+        DB::transaction(function () use ($data, $schedule, $user, $rosterIds, &$attendanceNotifications): void {
             foreach ($data['presences'] as $item) {
                 abort_unless(in_array((int) $item['eleve_id'], $rosterIds, true), 422, 'Un élève ne fait pas partie de cette classe pour cette année scolaire.');
                 $this->assertBulletinUnlockedForDate((int) $item['eleve_id'], $data['date']);
@@ -334,24 +425,98 @@ class SuiviScolaireController
                     'La durée du retard est obligatoire.',
                 );
 
-                Presence::query()->updateOrCreate(
-                    [
-                        'emploi_du_temps_id' => $schedule->id,
-                        'eleve_id' => $item['eleve_id'],
-                        'date' => $data['date'],
-                    ],
-                    [
-                        'annee_scolaire_id' => $schedule->annee_scolaire_id,
-                        'classe_id' => $schedule->classe_id,
-                        'matiere_id' => $schedule->matiere_id,
+                $presence = Presence::query()
+                    ->where('emploi_du_temps_id', $schedule->id)
+                    ->where('eleve_id', $item['eleve_id'])
+                    ->whereDate('date', $data['date'])
+                    ->first();
+                $presence ??= new Presence([
+                    'emploi_du_temps_id' => $schedule->id,
+                    'eleve_id' => $item['eleve_id'],
+                    'date' => $data['date'],
+                ]);
+                $wasSameEvent = $presence->exists
+                    && $presence->statut === $item['statut']
+                    && (
+                        in_array($item['statut'], ['absent_justifie', 'absent_non_justifie'], true)
+                        || ($item['statut'] === 'retard'
+                            && (int) $presence->minutes_retard === (int) ($item['minutes_retard'] ?? 0)
+                            && ($presence->heure ? substr((string) $presence->heure, 0, 5) : null) === ($item['heure'] ?? null))
+                    );
+                $presence->fill([
+                    'annee_scolaire_id' => $schedule->annee_scolaire_id,
+                    'classe_id' => $schedule->classe_id,
+                    'matiere_id' => $schedule->matiere_id,
+                    'date' => $data['date'],
+                    'statut' => $item['statut'],
+                    'minutes_retard' => $item['statut'] === 'retard' ? ($item['minutes_retard'] ?? null) : null,
+                    'motif' => $item['motif'] ?? null,
+                    'heure' => $item['statut'] === 'retard' ? ($item['heure'] ?? null) : null,
+                    'justification' => $item['justification'] ?? null,
+                    'observation' => $item['observation'] ?? null,
+                    'saisi_par_id' => $user->id,
+                ])->save();
+
+                if (! $wasSameEvent && in_array($item['statut'], ['absent_justifie', 'absent_non_justifie', 'retard'], true)) {
+                    $attendanceNotifications[] = [
+                        'eleve_id' => (int) $item['eleve_id'],
                         'statut' => $item['statut'],
-                        'minutes_retard' => $item['statut'] === 'retard' ? ($item['minutes_retard'] ?? null) : null,
-                        'motif' => $item['motif'] ?? null,
-                        'saisi_par_id' => $user->id,
-                    ],
-                );
+                        'minutes_retard' => $item['minutes_retard'] ?? null,
+                        'heure' => $item['heure'] ?? null,
+                    ];
+                }
             }
         });
+
+        if ($attendanceNotifications !== []) {
+            $students = Eleve::query()
+                ->with(['parents.user', 'user'])
+                ->whereIn('id', collect($attendanceNotifications)->pluck('eleve_id')->unique())
+                ->get()
+                ->keyBy('id');
+            $schedule->loadMissing(['classe:id,nom', 'matiere:id,libelle']);
+
+            foreach ($attendanceNotifications as $event) {
+                $student = $students->get($event['eleve_id']);
+                if (! $student) {
+                    continue;
+                }
+
+                $isTardy = $event['statut'] === 'retard';
+                $status = match ($event['statut']) {
+                    'absent_justifie' => 'justifiée',
+                    'absent_non_justifie' => 'non justifiée',
+                    default => 'en retard',
+                };
+                $message = $isTardy
+                    ? sprintf(
+                        '%s %s a été enregistré en retard (%s minute(s)%s) le %s pour le cours de %s.',
+                        $student->prenom,
+                        $student->nom,
+                        $event['minutes_retard'],
+                        $event['heure'] ? ' à '.$event['heure'] : '',
+                        Carbon::parse($data['date'])->format('d/m/Y'),
+                        $schedule->matiere?->libelle ?? 'cours',
+                    )
+                    : sprintf(
+                        'Une absence %s a été enregistrée pour %s %s le %s (%s, %s).',
+                        $status,
+                        $student->prenom,
+                        $student->nom,
+                        Carbon::parse($data['date'])->format('d/m/Y'),
+                        $schedule->classe?->nom ?? 'classe inconnue',
+                        $schedule->matiere?->libelle ?? 'cours',
+                    );
+                $notifications->notify(
+                    $student,
+                    $isTardy ? 'retard' : 'absence',
+                    $isTardy ? 'Retard signalé' : 'Absence signalée',
+                    $message,
+                    ['database', 'mail'],
+                    sender: $user,
+                );
+            }
+        }
 
         return response()->json(['success' => true, 'message' => 'Appel enregistré.']);
     }
@@ -412,7 +577,10 @@ class SuiviScolaireController
                 ->where('annee_scolaire_id', $class->annee_scolaire_id)
                 ->where('periode', $data['periode'])
                 ->whereBetween('date_evaluation', [$data['date_debut'], $data['date_fin']])
-                ->with(['matiere:id,libelle,coefficient', 'notes'])
+                ->with([
+                    'matiere:id,libelle,coefficient',
+                    'notes' => fn (HasMany $query) => $query->where('statut', 'valide'),
+                ])
                 ->get();
             $presenceRows = Presence::query()
                 ->where('classe_id', $class->id)
@@ -543,7 +711,7 @@ class SuiviScolaireController
         ]);
     }
 
-    public function updateBulletin(Request $request, int $bulletinId): JsonResponse
+    public function updateBulletin(Request $request, int $bulletinId, NotificationFamilleService $notifications): JsonResponse
     {
         $user = $request->user();
         abort_unless($this->hasAnyPermission($user, ['bulletin.management', 'bulletin.valider']), 403);
@@ -552,6 +720,7 @@ class SuiviScolaireController
         abort_if($bulletin->statut === 'valide', 409, 'Un bulletin validé ne peut plus être modifié.');
         $data = $request->validate([
             'decision' => ['required', Rule::in(['admis', 'redouble', 'passage_conditionnel', 'a_suivre'])],
+            'appreciation' => ['nullable', 'string', 'max:2000'],
             'valider' => ['sometimes', 'boolean'],
         ]);
         abort_if(
@@ -565,12 +734,31 @@ class SuiviScolaireController
         );
 
         $bulletin->decision = $data['decision'];
+        if (array_key_exists('appreciation', $data)) {
+            $bulletin->appreciation = $data['appreciation'];
+        }
         if ($data['valider'] ?? false) {
             $bulletin->statut = 'valide';
             $bulletin->valide_par_id = $user->id;
             $bulletin->valide_le = now();
         }
         $bulletin->save();
+        if (($data['valider'] ?? false) && $bulletin->eleve) {
+            $notifications->notify(
+                $bulletin->eleve,
+                'bulletin',
+                'Bulletin validé',
+                sprintf(
+                    'Le bulletin de %s %s pour %s a été validé. Moyenne générale : %s/20.',
+                    $bulletin->eleve->prenom,
+                    $bulletin->eleve->nom,
+                    $bulletin->periode,
+                    $bulletin->moyenne_generale,
+                ),
+                ['database', 'mail'],
+                sender: $user,
+            );
+        }
 
         return response()->json([
             'success' => true,

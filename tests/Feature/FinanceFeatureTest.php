@@ -2,16 +2,20 @@
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Modules\Admin\Models\Permission;
 use Modules\Admin\Models\Role;
 use Modules\Admin\Models\User;
+use Modules\Communication\Notifications\EvenementScolaireNotification;
 use Modules\Finance\Models\CategorieDepense;
+use Modules\Finance\Models\Echeance;
 use Modules\Finance\Models\Facture;
 use Modules\Finance\Models\Tarif;
 use Modules\Finance\Models\TypeFrais;
 use Modules\Parametre\Models\AnneeScolaire;
+use Modules\Parametre\Models\Etablissement;
 use Modules\Pedagogie\Models\Classe;
 use Modules\Pedagogie\Models\Cycle;
 use Modules\Pedagogie\Models\Eleve;
@@ -77,6 +81,7 @@ function financeClass(AnneeScolaire $year, string $name = '6e A'): Classe
 }
 
 it('creates an invoice, records partial payments and exposes a printable receipt', function () {
+    Notification::fake();
     $user = financeUserWithPermissions([
         'facture.management',
         'tarif.management',
@@ -85,6 +90,19 @@ it('creates an invoice, records partial payments and exposes a printable receipt
         'inscription.management',
     ]);
     $student = financeStudent();
+    $parentUser = financeUserWithPermissions([], 'Parent');
+    $parent = ParentModel::create([
+        'nom' => 'Mabika',
+        'prenom' => 'Marie',
+        'telephone' => '06000000',
+        'email' => $parentUser->email,
+        'user_id' => $parentUser->id,
+    ]);
+    $parent->eleves()->attach($student->id, [
+        'relation' => 'Mère',
+        'responsable_principal' => true,
+        'responsable_financier' => true,
+    ]);
     $year = financeYear();
     $class = financeClass($year);
     $this->actingAs($user, 'sanctum')
@@ -132,6 +150,7 @@ it('creates an invoice, records partial payments and exposes a printable receipt
 
     $invoiceId = $invoiceResponse->json('data.id');
     expect($invoiceResponse->json('data.numero'))->toStartWith('FAC-');
+    Notification::assertSentTo($parentUser, EvenementScolaireNotification::class, fn (EvenementScolaireNotification $notification): bool => $notification->toArray($parentUser)['type'] === 'facture');
 
     $paymentResponse = $this->actingAs($user, 'sanctum')
         ->postJson('/api/finance/paiements', [
@@ -142,20 +161,100 @@ it('creates an invoice, records partial payments and exposes a printable receipt
         ])
         ->assertCreated()
         ->assertJsonPath('data.montant', 100000);
+    Notification::assertSentTo($parentUser, EvenementScolaireNotification::class, fn (EvenementScolaireNotification $notification): bool => $notification->toArray($parentUser)['type'] === 'paiement');
 
     $paymentId = $paymentResponse->json('data.id');
+    Etablissement::query()->create(['nom' => 'École de démonstration', 'monnaie' => 'FCFA']);
 
     $this->actingAs($user, 'sanctum')
         ->getJson('/api/finance/paiements/'.$paymentId.'/recu')
         ->assertOk()
         ->assertJsonPath('data.montant_restant', 200000)
-        ->assertJsonPath('data.payeur', 'Paul NZIENGUI');
+        ->assertJsonPath('data.etablissement', 'École de démonstration')
+        ->assertJsonPath('data.payeur', 'Marie Mabika');
 
     $this->assertDatabaseHas('factures', [
         'id' => $invoiceId,
         'montant_paye' => 100000,
         'statut' => 'partiellement_payee',
     ]);
+});
+
+it('blocks enrollment confirmation until the configured payment threshold is reached', function () {
+    $user = financeUserWithPermissions(['inscription.management']);
+    $year = financeYear();
+    $class = financeClass($year);
+    $student = financeStudent();
+    Etablissement::create([
+        'nom' => 'École Test',
+        'statut' => 'prive_reconnu',
+        'mode_seuil_paiement' => 'montant',
+        'valeur_seuil_paiement' => 5000,
+        'expiration_session_minutes' => 120,
+    ]);
+    $invoice = Facture::create([
+        'eleve_id' => $student->id,
+        'annee_scolaire_id' => $year->id,
+        'date_facture' => '2026-09-01',
+        'montant_total' => 10000,
+        'montant_paye' => 4999,
+        'statut' => 'partiellement_payee',
+        'cree_par_id' => $user->id,
+    ]);
+
+    $this->actingAs($user, 'sanctum')
+        ->postJson('/api/inscriptions', ['eleve_id' => $student->id, 'classe_id' => $class->id])
+        ->assertUnprocessable()
+        ->assertJsonPath('message', 'Le seuil de paiement défini par l’établissement n’est pas encore atteint.');
+
+    $invoice->update(['montant_paye' => 5000]);
+    $this->actingAs($user, 'sanctum')
+        ->postJson('/api/inscriptions', ['eleve_id' => $student->id, 'classe_id' => $class->id])
+        ->assertCreated();
+});
+
+it('automatically reminds families of due installments without duplicating daily notices', function () {
+    Notification::fake();
+    $user = financeUserWithPermissions([], 'Comptable');
+    $parentUser = financeUserWithPermissions([], 'Parent');
+    $student = financeStudent();
+    $parent = ParentModel::create([
+        'nom' => 'Mabika',
+        'prenom' => 'Marie',
+        'telephone' => '06000000',
+        'email' => $parentUser->email,
+        'user_id' => $parentUser->id,
+    ]);
+    $parent->eleves()->attach($student->id, [
+        'relation' => 'Mère',
+        'responsable_principal' => true,
+        'responsable_financier' => true,
+    ]);
+    $year = financeYear();
+    $invoice = Facture::create([
+        'eleve_id' => $student->id,
+        'parent_id' => $parent->id,
+        'annee_scolaire_id' => $year->id,
+        'date_facture' => now()->toDateString(),
+        'montant_total' => 10000,
+        'montant_paye' => 0,
+        'statut' => 'impayee',
+        'cree_par_id' => $user->id,
+    ]);
+    $installment = Echeance::create([
+        'facture_id' => $invoice->id,
+        'ordre' => 1,
+        'libelle' => 'Première échéance',
+        'date_echeance' => now()->addDays(2)->toDateString(),
+        'montant' => 10000,
+    ]);
+
+    $this->artisan('finance:remind-echeances')->assertExitCode(0);
+    Notification::assertSentTo($parentUser, EvenementScolaireNotification::class, fn (EvenementScolaireNotification $notification): bool => $notification->toArray($parentUser)['type'] === 'echeance');
+    expect($installment->fresh()->derniere_relance_le)->not->toBeNull();
+
+    $this->artisan('finance:remind-echeances')->assertExitCode(0);
+    Notification::assertSentToTimes($parentUser, EvenementScolaireNotification::class, 1);
 });
 
 it('refuses payments exceeding the outstanding invoice balance', function () {

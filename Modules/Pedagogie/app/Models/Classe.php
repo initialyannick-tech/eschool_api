@@ -21,6 +21,7 @@ class Classe extends Model
     protected $fillable = [
         'annee_scolaire_id',
         'cycle_id',
+        'niveau_id',
         'serie_id',
         'professeur_principal_id',
         'nom',
@@ -49,6 +50,14 @@ class Classe extends Model
     {
         return $this->belongsTo(Cycle::class, 'cycle_id'
         );
+    }
+
+    /**
+     * Niveau (6e, 5e, 3e, Terminale...).
+     */
+    public function niveau(): BelongsTo
+    {
+        return $this->belongsTo(Niveau::class, 'niveau_id');
     }
 
     /**
